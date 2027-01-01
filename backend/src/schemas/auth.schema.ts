@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const registerSchema = z.object({
   body: z.object({
     name: z.string().min(2, 'El nombre debe tener al menos 2 caracteres'),
-    email: z.string().email('Email inválido'),
+    email: z.string().trim().email('Email inválido').transform(v => v.toLowerCase()),
     password: z
       .string()
       .min(8, 'La contraseña debe tener al menos 8 caracteres')
@@ -15,14 +15,14 @@ export const registerSchema = z.object({
 
 export const loginSchema = z.object({
   body: z.object({
-    email: z.string().email('Email inválido'),
+    email: z.string().trim().email('Email inválido').transform(v => v.toLowerCase()),
     password: z.string().min(1, 'La contraseña es requerida'),
   }),
 });
 
 export const forgotPasswordSchema = z.object({
   body: z.object({
-    email: z.string().email('Email inválido'),
+    email: z.string().trim().email('Email inválido').transform(v => v.toLowerCase()),
   }),
 });
 
@@ -45,7 +45,7 @@ export const verifyEmailSchema = z.object({
 
 export const resendVerificationSchema = z.object({
   body: z.object({
-    email: z.string().email('Email inválido'),
+    email: z.string().trim().email('Email inválido').transform(v => v.toLowerCase()),
   }),
 });
 

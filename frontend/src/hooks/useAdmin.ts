@@ -123,6 +123,7 @@ export function useUpdateService() {
         durationMin?: number;
         price?: number;
         isActive?: boolean;
+        countsForLoyalty?: boolean;
       };
     }) => adminApi.updateService(id, data).then((r) => r.data),
     onSuccess: () => {

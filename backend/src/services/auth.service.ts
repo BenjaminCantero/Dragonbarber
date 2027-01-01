@@ -1,3 +1,5 @@
+import { claimVerifiedEmail, lockProgram, sendRewardEmails } from './loyalty.service';
+import { findUserByEmail } from '../lib/email';
 import bcrypt from 'bcryptjs';
 import { TokenType } from '@prisma/client';
 import { prisma } from '../lib/prisma';
@@ -39,20 +41,25 @@ async function sendVerificationEmail(user: { id: string; name: string; email: st
 }
 
 export async function register(data: RegisterInput) {
-  const exists = await prisma.user.findUnique({ where: { email: data.email } });
+  const exists = await findUserByEmail(data.email);
   if (exists) throw new AppError(409, 'El email ya está registrado');
 
   const passwordHash = await bcrypt.hash(data.password, 12);
 
-  const user = await prisma.user.create({
-    data: {
-      name: data.name,
-      email: data.email,
-      passwordHash,
-      phone: data.phone,
-    },
-    select: { id: true, name: true, email: true, role: true, createdAt: true },
-  });
+  const user = await prisma.user
+    .create({
+      data: {
+        name: data.name,
+        email: data.email,
+        passwordHash,
+        phone: data.phone,
+      },
+      select: { id: true, name: true, email: true, role: true, createdAt: true },
+    })
+    .catch((error) => {
+      if (error.code === 'P2002') throw new AppError(409, 'El email ya está registrado');
+      throw error;
+    });
 
   // Enviamos el email de verificación sin bloquear el registro si el envío falla.
   sendVerificationEmail(user).catch(() => undefined);
@@ -61,7 +68,7 @@ export async function register(data: RegisterInput) {
 }
 
 export async function login(data: LoginInput) {
-  const user = await prisma.user.findUnique({ where: { email: data.email } });
+  const user = await findUserByEmail(data.email);
   if (!user) throw new AppError(401, 'Credenciales inválidas');
 
   const valid = await bcrypt.compare(data.password, user.passwordHash);
@@ -114,10 +121,7 @@ export async function logout(token: string) {
  * si el email existe (evita enumeración de cuentas).
  */
 export async function forgotPassword(email: string): Promise<void> {
-  const user = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true, name: true, email: true, isActive: true },
-  });
+  const user = await findUserByEmail(email);
   if (!user || !user.isActive) return;
 
   const token = await issueToken(user.id, TokenType.PASSWORD_RESET, PASSWORD_RESET_TTL_MS);
@@ -130,12 +134,7 @@ export async function resetPassword(token: string, newPassword: string): Promise
   const record = await prisma.verificationToken.findUnique({
     where: { tokenHash: hashToken(token) },
   });
-  if (
-    !record ||
-    record.type !== TokenType.PASSWORD_RESET ||
-    record.usedAt ||
-    record.expiresAt < new Date()
-  ) {
+  if (!record || record.type !== TokenType.PASSWORD_RESET || record.usedAt || record.expiresAt < new Date()) {
     throw new AppError(400, 'El enlace no es válido o expiró. Solicitá uno nuevo.');
   }
 
@@ -163,18 +162,23 @@ export async function verifyEmail(token: string): Promise<void> {
     throw new AppError(400, 'El enlace no es válido o expiró. Pedí uno nuevo.');
   }
 
-  await prisma.$transaction([
-    prisma.user.update({ where: { id: record.userId }, data: { emailVerified: true } }),
-    prisma.verificationToken.update({ where: { id: record.id }, data: { usedAt: new Date() } }),
-  ]);
+  const rewards = await prisma.$transaction(async (tx) => {
+    await lockProgram(tx);
+    const consumed = await tx.verificationToken.updateMany({
+      where: { id: record.id, usedAt: null, expiresAt: { gt: new Date() } },
+      data: { usedAt: new Date() },
+    });
+    if (!consumed.count) throw new AppError(400, 'El enlace ya fue utilizado o expiró');
+    const rewards = await claimVerifiedEmail(tx, record.userId);
+    await tx.user.update({ where: { id: record.userId }, data: { emailVerified: true } });
+    return rewards;
+  });
+  await sendRewardEmails(rewards);
 }
 
 /** Reenvía el email de verificación. No revela si el email existe. */
 export async function resendVerification(email: string): Promise<void> {
-  const user = await prisma.user.findUnique({
-    where: { email },
-    select: { id: true, name: true, email: true, emailVerified: true, isActive: true },
-  });
+  const user = await findUserByEmail(email);
   if (!user || !user.isActive || user.emailVerified) return;
   await sendVerificationEmail(user);
 }

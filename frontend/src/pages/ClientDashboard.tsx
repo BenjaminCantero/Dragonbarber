@@ -1,3 +1,4 @@
+import { MyLoyaltyCard } from '../components/LoyaltyCard';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AppNavbar } from '../components/AppNavbar';
@@ -45,6 +46,7 @@ export function ClientDashboard() {
           </Link>
         </div>
 
+        <MyLoyaltyCard />
         {/* Banner reserva exitosa */}
         {justBooked && (
           <div className="mb-6 rounded-lg border border-emerald-200 bg-emerald-50 px-5 py-4">

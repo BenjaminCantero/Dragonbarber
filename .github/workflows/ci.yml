@@ -4,7 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+    branches: [main, chore/isolated-local-development]
 
 jobs:
   backend:
@@ -25,6 +25,24 @@ jobs:
       - run: npm run build
       - run: npm test --if-present
       - run: node --test ../scripts/local-config.test.mjs
+      - name: Install local PostgreSQL tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql
+          echo "$(pg_config --bindir)" >> "$GITHUB_PATH"
+      - name: Verify loyalty on isolated PostgreSQL
+        run: |
+          node ../scripts/setup-local.mjs
+          pg_ctl -D ../.local-dev/postgres -l ../.local-dev/postgres.log start
+          node ../scripts/setup-local.mjs --migrate
+          node scripts/verify-loyalty-migration.mjs --write-test-data
+          npx tsx scripts/verify-loyalty.ts --write-test-data
+      - name: Stop isolated PostgreSQL
+        if: always()
+        run: |
+          if [ -f ../.local-dev/postgres/postmaster.pid ]; then
+            pg_ctl -D ../.local-dev/postgres stop -m fast
+          fi
 
   frontend:
     name: Frontend (typecheck + build)

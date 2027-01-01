@@ -1,4 +1,6 @@
 import nodemailer, { type Transporter } from 'nodemailer';
+import { appendFileSync, mkdirSync } from 'node:fs';
+import path from 'node:path';
 import { SHOP_TIMEZONE } from '../lib/timezone';
 
 /**
@@ -67,6 +69,13 @@ async function sendAll(messages: Message[]): Promise<void> {
 }
 
 async function send(to: string, subject: string, html: string, attachments?: Attachment[]): Promise<void> {
+  if (process.env.NODE_ENV !== 'production' && process.env.EMAIL_TRANSPORT === 'capture') {
+    const captured = await nodemailer.createTransport({ jsonTransport: true }).sendMail({from:FROM,to,subject,html,text:htmlToText(html),attachments});
+    const dir = path.resolve(process.cwd(), '../.local-dev');
+    mkdirSync(dir,{recursive:true,mode:0o700});
+    appendFileSync(path.join(dir,'mail.ndjson'),captured.message.toString()+'\n',{mode:0o600});
+    return;
+  }
   const tx = getTransporter();
   if (!tx) {
     // Modo desarrollo / sin SMTP: dejamos rastro en consola.
@@ -415,5 +424,23 @@ export async function sendEmailVerificationEmail(
       <div style="margin:22px 0;">${button(verifyUrl, 'Confirmar email')}</div>
       ${note('Este enlace vence en 24 horas.')}`,
       'Activa tu cuenta con un clic'),
+  );
+}
+
+export async function notifyLoyaltyRewardEarned(
+  user: { name: string; email: string },
+  reward: { expiresAt: Date | null; description?: string },
+): Promise<void> {
+  const validity = reward.expiresAt
+    ? `Válido hasta ${formatDay(reward.expiresAt)}.`
+    : 'Este premio no vence.';
+  await send(
+    user.email,
+    `¡Ganaste un premio en ${SHOP_NAME}!`,
+    layout('Tu premio de fidelidad', `
+      ${paragraph(`Hola <strong>${escapeHtml(user.name)}</strong>, ¡completaste tu tarjeta de fidelidad!`)}
+      ${paragraph(`Tu premio: <strong>${escapeHtml(reward.description ?? 'Corte gratis')}</strong>. Coordina el canje con la barbería.`)}
+      ${note(validity)}`,
+      'Tu tarjeta de fidelidad está completa'),
   );
 }

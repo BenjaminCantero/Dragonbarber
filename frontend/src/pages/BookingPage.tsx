@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useAuthStore } from '../store/auth.store';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import { useBarber } from '../hooks/useBarbers';
 import { useCreateAppointment } from '../hooks/useAppointments';
@@ -13,6 +14,7 @@ function formatDatetime(iso: string): string {
 }
 
 export function BookingPage() {
+  const user = useAuthStore(s=>s.user);
   const [params] = useSearchParams();
   const navigate = useNavigate();
 
@@ -27,8 +29,8 @@ export function BookingPage() {
   const { data: barber, isLoading } = useBarber(barberId);
   const createAppointment = useCreateAppointment();
   const [notes, setNotes] = useState('');
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [name, setName] = useState(user?.name ?? '');
+  const [email, setEmail] = useState(user?.email ?? '');
   const [phone, setPhone] = useState('');
   const [booked, setBooked] = useState(false);
 
@@ -136,8 +138,8 @@ export function BookingPage() {
 
               {/* Notas opcionales */}
               <div className="space-y-4">
-                <div><label htmlFor="booking-name" className="mb-2 block font-bold">Nombre</label><input id="booking-name" autoComplete="name" required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className="input-field" /></div>
-                <div><label htmlFor="booking-email" className="mb-2 block font-bold">Correo electrónico</label><input id="booking-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" /><p className="mt-1 text-sm text-slate-600">Comprueba que esté correcto para recibir el recordatorio.</p></div>
+                <div><label htmlFor="booking-name" className="mb-2 block font-bold">Nombre</label><input id="booking-name" readOnly={user?.role === 'CLIENT'} autoComplete="name" required minLength={2} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} className="input-field" /></div>
+                <div><label htmlFor="booking-email" className="mb-2 block font-bold">Correo electrónico</label><input id="booking-email" readOnly={user?.role === 'CLIENT'} type="email" autoComplete="email" required maxLength={254} value={email} onChange={(e) => setEmail(e.target.value)} className="input-field" /><p className="mt-1 text-sm text-slate-600">Comprueba que esté correcto para recibir el recordatorio.</p></div>
                 <div><label htmlFor="booking-phone" className="mb-2 block font-bold">Teléfono (opcional)</label><input id="booking-phone" type="tel" autoComplete="tel" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} className="input-field" /></div>
               </div>
               <div>
