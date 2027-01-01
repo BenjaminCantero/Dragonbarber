@@ -1,0 +1,279 @@
+.loyalty-wallet {
+  min-width: 0;
+}
+.loyalty-pass {
+  --pass-paper: #080808;
+  --pass-ink: #f7f7f5;
+  --pass-muted: #b8b8b4;
+  --stamp-gap: clamp(10px, 3cqi, 24px);
+  container-type: inline-size;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(28px, 6%, 50px);
+  background: var(--pass-paper);
+  color: var(--pass-ink);
+  border: 1px solid color-mix(in srgb, var(--pass-ink) 60%, transparent);
+  border-radius: 4px;
+}
+:root[data-theme='light'] .loyalty-pass {
+  --pass-paper: #fff;
+  --pass-ink: #111;
+  --pass-muted: #525252;
+}
+.loyalty-pass::before {
+  content: '';
+  position: absolute;
+  inset: 10px;
+  border: 1px solid color-mix(in srgb, var(--pass-ink) 48%, transparent);
+  pointer-events: none;
+  z-index: -1;
+}
+.loyalty-pass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  background: repeating-conic-gradient(
+    from 2deg at 50% 48%,
+    transparent 0deg 9deg,
+    var(--pass-ink) 9deg 10deg,
+    transparent 10deg 18deg
+  );
+  opacity: 0.035;
+  pointer-events: none;
+}
+.loyalty-corner {
+  position: absolute;
+  width: clamp(38px, 8%, 62px);
+  height: auto;
+  color: var(--pass-ink);
+  pointer-events: none;
+}
+.loyalty-corner-0 {
+  top: 6px;
+  left: 6px;
+}
+.loyalty-corner-1 {
+  top: 6px;
+  right: 6px;
+  transform: rotate(90deg);
+}
+.loyalty-corner-2 {
+  bottom: 6px;
+  right: 6px;
+  transform: rotate(180deg);
+}
+.loyalty-corner-3 {
+  bottom: 6px;
+  left: 6px;
+  transform: rotate(270deg);
+}
+.loyalty-pass-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(8px, 3cqi, 28px);
+  max-width: 660px;
+  margin: 0 auto 28px;
+}
+.loyalty-wordmark {
+  min-width: 0;
+  text-align: center;
+}
+.loyalty-wordmark h2 {
+  margin: 0;
+  padding: 12px 0 16px;
+  border-top: 1px solid currentColor;
+  border-bottom: 1px solid currentColor;
+  font-family: var(--serif);
+  font-size: clamp(32px, 8cqi, 72px);
+  font-weight: 400;
+  line-height: 0.95;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.loyalty-wordmark h2 span {
+  display: block;
+  margin-top: 12px;
+  font-size: 0.35em;
+  letter-spacing: 0.38em;
+  line-height: 1.2;
+  padding-left: 0.38em;
+}
+.loyalty-wordmark p {
+  margin: 10px 0 0;
+  font-family: var(--serif);
+  font-size: clamp(12px, 2.2cqi, 18px);
+  letter-spacing: 0.12em;
+  line-height: 1.3;
+  text-transform: uppercase;
+}
+/* Reuse the transparent dragon layer: its original canvas includes the wordmark's empty space. */
+.loyalty-dragon {
+  display: block;
+  aspect-ratio: 1.1;
+  background: currentColor;
+  mask: url('/brand/dragon.webp') 97.5% 50% / 267.6% auto no-repeat;
+}
+.loyalty-brand-dragon {
+  width: clamp(78px, 23cqi, 174px);
+}
+.loyalty-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--stamp-gap);
+  max-width: 660px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.loyalty-stamp {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc((100% - (var(--stamp-columns) - 1) * var(--stamp-gap)) / var(--stamp-columns));
+  max-width: 106px;
+  aspect-ratio: 1;
+  border: 2px solid color-mix(in srgb, var(--pass-ink) 88%, transparent);
+  border-radius: 50%;
+}
+.loyalty-stamp::before {
+  content: '';
+  position: absolute;
+  inset: 4%;
+  border: 1px solid color-mix(in srgb, var(--pass-ink) 65%, transparent);
+  border-radius: inherit;
+}
+.loyalty-perforation {
+  position: absolute;
+  inset: 10%;
+  border: 1px dashed color-mix(in srgb, var(--pass-ink) 78%, transparent);
+  border-radius: inherit;
+}
+.loyalty-stamp-number {
+  font-family: var(--serif);
+  font-size: clamp(24px, 5.8cqi, 46px);
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+.loyalty-stamp.is-stamped .loyalty-stamp-number {
+  visibility: hidden;
+}
+.loyalty-imprint {
+  position: absolute;
+  inset: 7%;
+  display: grid;
+  place-items: center;
+  border: 4px double var(--pass-paper);
+  outline: 1px solid var(--pass-ink);
+  border-radius: 50%;
+  background: var(--pass-ink);
+  color: var(--pass-paper);
+  transform: rotate(-9deg);
+  animation: loyalty-seal 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+.loyalty-imprint .loyalty-dragon {
+  width: 76%;
+}
+.loyalty-monogram {
+  font-family: var(--serif);
+  font-size: clamp(21px, 4.4cqi, 38px);
+  letter-spacing: -0.035em;
+  padding-right: 0.035em;
+  line-height: 1;
+}
+.loyalty-scissors {
+  width: 70%;
+  height: 70%;
+}
+.loyalty-pass-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 20px;
+  max-width: 660px;
+  margin: 28px auto 0;
+  border-top: 1px solid color-mix(in srgb, var(--pass-ink) 35%, transparent);
+  padding-top: 14px;
+}
+.loyalty-pass-footer p {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--serif);
+  font-size: clamp(18px, 3cqi, 25px);
+  line-height: 1.25;
+  flex: 1 1 180px;
+}
+.loyalty-pass-footer strong {
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--pass-muted);
+  white-space: nowrap;
+}
+.loyalty-personalize {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 16px 0 12px;
+  font-size: 13px;
+}
+.loyalty-personalize label {
+  font-weight: 600;
+}
+.loyalty-personalize select {
+  width: auto;
+  min-width: 150px;
+  max-width: 100%;
+  font-size: 13px;
+}
+.loyalty-personalize span,
+.loyalty-explanation {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.loyalty-explanation {
+  max-width: 72ch;
+}
+@keyframes loyalty-seal {
+  from {
+    opacity: 0;
+    transform: scale(1.35) rotate(-19deg);
+    filter: blur(1px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(-9deg);
+    filter: blur(0);
+  }
+}
+@media (max-width: 480px) {
+  .loyalty-pass {
+    padding: 30px 23px 25px;
+    --stamp-gap: 10px;
+  }
+  .loyalty-pass-header {
+    margin-bottom: 24px;
+  }
+  .loyalty-wordmark h2 {
+    padding: 10px 0 12px;
+  }
+  .loyalty-pass-footer {
+    margin-top: 22px;
+    padding-top: 12px;
+  }
+  .loyalty-personalize span {
+    flex-basis: 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .loyalty-imprint {
+    animation: none;
+  }
+}

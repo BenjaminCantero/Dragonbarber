@@ -44,6 +44,7 @@ export interface ReportRow {
 export interface AdminReports {
   range: { from: string; to: string };
   revenue: number;
+  freeCutsRedeemed:number;
   completed: number;
   cancelled: number;
   total: number;
@@ -65,6 +66,7 @@ export interface AdminService {
   durationMin: number;
   price: string;
   isActive: boolean;
+  countsForLoyalty: boolean;
 }
 
 export const adminApi = {
@@ -115,6 +117,7 @@ export const adminApi = {
       durationMin?: number;
       price?: number;
       isActive?: boolean;
+      countsForLoyalty?: boolean;
     },
   ) => api.patch<AdminService>(`/admin/services/${id}`, data),
 

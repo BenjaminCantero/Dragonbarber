@@ -1,5 +1,8 @@
 # Tarjeta de fidelidad — diseño (Fase 1)
 
+> Documento histórico. Las decisiones posteriores del ítem 29 sobre invitados,
+> vinculación verificada y meta inmediata prevalecen; ver [reglas actuales](../../LOYALTY.md).
+
 - Fecha: 2026-12-18
 - Estado: borrador, pendiente de revisión del dueño del producto
 - Alcance: solo Fase 1 (tarjeta de fidelidad). La membresía (Fase 2) tendrá su propia spec; aquí solo se fijan las decisiones de la Fase 1 que la afectan.

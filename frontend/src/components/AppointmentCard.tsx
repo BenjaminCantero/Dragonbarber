@@ -85,7 +85,9 @@ export function AppointmentCard({ appointment, viewAs }: Props) {
             {client.phone && <span className="text-slate-400"> · {client.phone}</span>}
           </p>
         )}
-        <p>Servicio: <span className="font-bold">{service.durationMin} min · <span className="text-brand-700">{formatPrice(service.price)}</span></span></p>
+        {appointment.hasAvailableReward && viewAs !== 'CLIENT' && <p className="font-bold">Premio de fidelidad disponible · coordinar canje con administración</p>}
+        {appointment.loyaltyRewardId && <p className="font-bold">Gratis · fidelidad</p>}
+        <p>Servicio: <span className="font-bold">{service.durationMin} min · <span className="text-brand-700">{formatPrice(appointment.pricePaid ?? service.price)}</span></span></p>
         {notes && <p className="italic text-slate-400">"{notes}"</p>}
       </div>
 

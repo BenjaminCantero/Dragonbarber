@@ -27,11 +27,13 @@ export function useCreateAppointment() {
   return useMutation({
     mutationFn: (data: CreateAppointmentPayload) => appointmentApi.create(data),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['loyalty'] });
       qc.invalidateQueries({ queryKey: ['appointments'] });
       qc.invalidateQueries({ queryKey: ['availability'] });
       toast.success('Reserva confirmada. Te enviamos los detalles por correo.');
     },
     onError: (err) => {
+      if (isAxiosError(err) && [400, 409].includes(err.response?.status ?? 0)) qc.invalidateQueries({ queryKey: ['loyalty'] });
       // Horario tomado por otro cliente: refrescar los slots para no mostrarlo libre.
       if (isAxiosError(err) && err.response?.status === 409) qc.invalidateQueries({ queryKey: ['availability'] });
       toast.error(getApiErrorMessage(err, 'No se pudo crear la reserva'));
@@ -45,6 +47,7 @@ export function useUpdateAppointmentStatus() {
     mutationFn: ({ id, status }: { id: string; status: 'CONFIRMED' | 'CANCELLED' | 'COMPLETED' }) =>
       appointmentApi.updateStatus(id, status),
     onSuccess: (_data, variables) => {
+      qc.invalidateQueries({ queryKey: ['loyalty'] });
       qc.invalidateQueries({ queryKey: ['appointments'] });
       qc.invalidateQueries({ queryKey: ['availability'] });
       const labels: Record<string, string> = {
@@ -68,6 +71,7 @@ export function useRescheduleAppointment() {
     mutationFn: ({ id, startAt }: { id: string; startAt: string }) =>
       appointmentApi.reschedule(id, startAt),
     onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['loyalty'] });
       qc.invalidateQueries({ queryKey: ['appointments'] });
       qc.invalidateQueries({ queryKey: ['availability'] });
       toast.success('Cita reprogramada');

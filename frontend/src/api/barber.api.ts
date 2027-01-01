@@ -1,7 +1,7 @@
 import { api } from '../lib/axios';
 
 export interface BarberService {
-  service: { id: string; name: string; durationMin: number; price: string; description?: string };
+  service: { id: string; name: string; durationMin: number; price: string; description?: string; countsForLoyalty: boolean };
 }
 
 export interface Schedule {

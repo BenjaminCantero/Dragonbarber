@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma';
 import { withAppointmentContact } from '../lib/appointment-contact';
 import { AppError } from '../middlewares/error.middleware';
 import * as notifications from './notification.service';
+import * as loyalty from './loyalty.service';
 import { zonedDayRange } from '../lib/timezone';
 import { assertClientFree, assertSlotFree, assertWithinSchedule } from './availability.service';
 import type { CreateAppointmentInput } from '../schemas/appointment.schema';
@@ -17,6 +18,9 @@ export const APPOINTMENT_SELECT = {
   guestName: true,
   guestEmail: true,
   guestPhone: true,
+  clientId: true,
+  pricePaid: true,
+  loyaltyRewardId: true,
   client: { select: { id: true, name: true, email: true, phone: true } },
   barber: {
     select: {
@@ -30,7 +34,10 @@ export const APPOINTMENT_SELECT = {
 
 export async function createAppointment(clientId: string | null, data: CreateAppointmentInput, guest?: { name: string; email: string; phone?: string }) {
   if (!clientId && !guest) throw new AppError(400, 'Nombre y correo son obligatorios');
-  const { barberId, serviceId, startAt: startAtStr, notes } = data;
+  const { barberId, serviceId, startAt: startAtStr, notes, useLoyaltyRewardId } = data;
+  if (useLoyaltyRewardId && !clientId) {
+    throw new AppError(400, 'Las reservas de invitado no pueden usar recompensas');
+  }
 
   // Verificar barbero activo
   const barber = await prisma.barber.findUnique({ where: { id: barberId, isActive: true } });
@@ -62,11 +69,18 @@ export async function createAppointment(clientId: string | null, data: CreateApp
         await assertSlotFree(tx, barberId, startAt, endAt);
         await assertClientFree(tx, { clientId, guestEmail: guest?.email }, startAt, endAt);
 
+        // Corte gratis: reserva la recompensa en la misma transacción que crea la cita.
+        if (useLoyaltyRewardId) {
+          await loyalty.reserveReward(tx, clientId!, useLoyaltyRewardId, barberService.service);
+        }
+
         return tx.appointment.create({
           // Las reservas se confirman automáticamente: el slot ya se validó arriba.
           data: { clientId, barberId, serviceId, startAt, endAt, notes, status: 'CONFIRMED',
             // Precio cobrado en esta cita (snapshot): los reportes suman este valor.
-            pricePaid: barberService.service.price,
+            // Con recompensa el corte es gratis (0).
+            pricePaid: useLoyaltyRewardId ? 0 : barberService.service.price,
+            loyaltyRewardId: useLoyaltyRewardId,
             guestName: guest?.name, guestEmail: guest?.email, guestPhone: guest?.phone },
           select: APPOINTMENT_SELECT,
         });
@@ -194,7 +208,7 @@ export async function getMyAppointments(
     select: APPOINTMENT_SELECT,
     orderBy: { startAt: 'asc' },
   });
-  return appointments.map(withAppointmentContact);
+  return (await loyalty.rewardHints(appointments)).map(withAppointmentContact);
 }
 
 export async function getAppointmentById(id: string, userId: string, role: string) {
@@ -226,7 +240,10 @@ export async function updateAppointmentStatus(
 ) {
   const appointment = await prisma.appointment.findUnique({
     where: { id },
-    select: { id: true, clientId: true, barberId: true, status: true, startAt: true, endAt: true },
+    select: {
+      id: true, clientId: true, guestEmail: true, barberId: true, status: true, startAt: true, endAt: true,
+      pricePaid: true, loyaltyRewardId: true, service: { select: { countsForLoyalty: true } },
+    },
   });
   if (!appointment) throw new AppError(404, 'Cita no encontrada');
 
@@ -271,13 +288,25 @@ export async function updateAppointmentStatus(
 
   // Transición atómica: solo actualiza si el estado sigue siendo el que validamos.
   // Si otra petición (p. ej. confirmar vs. cancelar) ganó la carrera, count = 0.
-  const { count } = await prisma.appointment.updateMany({
-    where: { id, status: appointment.status },
-    data: { status: newStatus },
+  // Los efectos de fidelidad (canje, liberación, sello) van en la misma transacción para que sean atómicos.
+  const { rewardsCreated } = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.appointment.updateMany({
+      where: { id, status: appointment.status },
+      data: { status: newStatus },
+    });
+    if (count === 0) {
+      throw new AppError(409, 'La cita cambió de estado mientras tanto. Recarga e inténtalo de nuevo.');
+    }
+    if (newStatus === 'COMPLETED') {
+      // Primero se canjea la recompensa; el sello no se otorga porque pricePaid = 0.
+      await loyalty.redeemRewardForCompletedAppointment(tx, appointment, userId);
+      return loyalty.awardStampForCompletedAppointment(tx, appointment);
+    }
+    if (newStatus === 'CANCELLED') {
+      await loyalty.releaseRewardForCancelledAppointment(tx, appointment);
+    }
+    return { stampAwarded: false, rewardsCreated: [] as Array<{ id: string; expiresAt?: Date | null }> };
   });
-  if (count === 0) {
-    throw new AppError(409, 'La cita cambió de estado mientras tanto. Recarga e inténtalo de nuevo.');
-  }
 
   const updated = await prisma.appointment.findUniqueOrThrow({
     where: { id },
@@ -288,6 +317,18 @@ export async function updateAppointmentStatus(
     notifications.notifyAppointmentConfirmed(withAppointmentContact(updated)).catch((err) => console.error('[email:confirmed]', err));
   } else if (newStatus === 'CANCELLED') {
     notifications.notifyAppointmentCancelled(withAppointmentContact(updated), role).catch((err) => console.error('[email:cancelled]', err));
+  }
+
+  {
+    const contact = withAppointmentContact(updated).client;
+    for (const reward of rewardsCreated) {
+      await notifications
+        .notifyLoyaltyRewardEarned(
+          { name: contact.name, email: 'email' in reward ? reward.email as string : contact.email },
+          { expiresAt: reward.expiresAt ?? null, ...("description" in reward ? {description: reward.description as string} : {}) },
+        )
+        .catch((err) => console.error('[email:loyalty]', err));
+    }
   }
 
   return withAppointmentContact(updated);

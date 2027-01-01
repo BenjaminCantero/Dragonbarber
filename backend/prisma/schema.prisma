@@ -64,6 +64,7 @@ model User {
   loyaltyRewards         LoyaltyReward[]
   loyaltyAdjustments     LoyaltyAdjustment[] @relation("AdjustmentTarget")
   loyaltyAdjustmentsMade LoyaltyAdjustment[] @relation("AdjustmentAuthor")
+  loyaltyRedemptions     LoyaltyReward[]     @relation("RewardRedeemer")
 
   @@map("users")
 }
@@ -252,14 +253,15 @@ model VerificationToken {
 /// rewardId null = sello libre (aún no consumido por una recompensa).
 model LoyaltyStamp {
   id            String   @id @default(uuid())
-  userId        String   @map("user_id")
+  userId        String?  @map("user_id")
   appointmentId String?  @unique @map("appointment_id")
   barberId      String?  @map("barber_id")
   adjustmentId  String?  @map("adjustment_id")
   rewardId      String?  @map("reward_id")
   createdAt     DateTime @default(now()) @map("created_at")
 
-  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email       String
+  user        User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
   appointment Appointment?       @relation(fields: [appointmentId], references: [id], onDelete: Restrict)
   barber      Barber?            @relation(fields: [barberId], references: [id], onDelete: SetNull)
   adjustment  LoyaltyAdjustment? @relation(fields: [adjustmentId], references: [id], onDelete: SetNull)
@@ -273,15 +275,20 @@ model LoyaltyStamp {
 /// Corte gratis ganado al completar la tarjeta.
 model LoyaltyReward {
   id        String              @id @default(uuid())
-  userId    String              @map("user_id")
+  userId    String?             @map("user_id")
   status    LoyaltyRewardStatus @default(AVAILABLE)
   earnedAt  DateTime            @default(now()) @map("earned_at")
   expiresAt DateTime?           @map("expires_at")
   updatedAt DateTime            @updatedAt @map("updated_at")
 
-  user        User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  stamps      LoyaltyStamp[]
-  appointment Appointment?   @relation("RewardAppointment")
+  email        String
+  description  String         @default("Corte gratis")
+  redeemedAt   DateTime?      @map("redeemed_at")
+  redeemedById String?        @map("redeemed_by_id")
+  redeemedBy   User?          @relation("RewardRedeemer", fields: [redeemedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  user         User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  stamps       LoyaltyStamp[]
+  appointment  Appointment?   @relation("RewardAppointment")
 
   @@index([userId, status])
   @@map("loyalty_rewards")
@@ -291,13 +298,14 @@ model LoyaltyReward {
 /// CHECK en SQL: delta distinto de cero y entre -20 y 20.
 model LoyaltyAdjustment {
   id        String   @id @default(uuid())
-  userId    String   @map("user_id")
+  userId    String?  @map("user_id")
   adminId   String   @map("admin_id")
   delta     Int
   reason    String
   createdAt DateTime @default(now()) @map("created_at")
 
-  user   User           @relation("AdjustmentTarget", fields: [userId], references: [id], onDelete: Cascade)
+  email  String
+  user   User?          @relation("AdjustmentTarget", fields: [userId], references: [id], onDelete: Cascade)
   admin  User           @relation("AdjustmentAuthor", fields: [adminId], references: [id])
   stamps LoyaltyStamp[]
 
@@ -310,6 +318,7 @@ model LoyaltyAdjustment {
 model LoyaltySettings {
   id                 Int      @id @default(1)
   isActive           Boolean  @default(true) @map("is_active")
+  rewardDescription  String   @default("Corte gratis") @map("reward_description")
   stampsRequired     Int      @default(6) @map("stamps_required")
   rewardValidityDays Int?     @default(90) @map("reward_validity_days")
   updatedAt          DateTime @updatedAt @map("updated_at")
