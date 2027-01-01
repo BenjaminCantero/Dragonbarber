@@ -84,7 +84,7 @@ app.use(errorHandler);
 // Vercel Cron (GET /api/cron/reminders). Fuera de Vercel se levanta un
 // servidor normal con el barrido horario en proceso.
 if (!ON_VERCEL) {
-  app.listen(PORT, () => {
+  app.listen(Number(PORT), process.env.HOST ?? '0.0.0.0', () => {
     console.log(`Servidor corriendo en http://localhost:${PORT}`);
     console.log(`Documentación Swagger: http://localhost:${PORT}/api/docs`);
     startReminderJob();

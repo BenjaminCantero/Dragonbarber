@@ -24,6 +24,7 @@ jobs:
       - run: npx prisma generate
       - run: npm run build
       - run: npm test --if-present
+      - run: node --test ../scripts/local-config.test.mjs
 
   frontend:
     name: Frontend (typecheck + build)
