@@ -547,7 +547,7 @@ describe('updateAppointmentStatus', () => {
     it('completar una cita canjeada llama a redeem y luego a award', async () => {
       mockPrisma.appointment.findUnique.mockResolvedValue({ ...row('CONFIRMED'), pricePaid: 0, loyaltyRewardId: 'r1' });
       await updateAppointmentStatus('a1', 'barberUser', 'BARBER', 'COMPLETED');
-      expect(loyalty.redeemRewardForCompletedAppointment).toHaveBeenCalledWith(mockPrisma, expect.objectContaining({ loyaltyRewardId: 'r1' }));
+      expect(loyalty.redeemRewardForCompletedAppointment).toHaveBeenCalledWith(mockPrisma, expect.objectContaining({ id:'a1',loyaltyRewardId: 'r1' }), 'barberUser');
       expect(loyalty.awardStampForCompletedAppointment).toHaveBeenCalled();
       const redeemOrder = vi.mocked(loyalty.redeemRewardForCompletedAppointment).mock.invocationCallOrder[0];
       const awardOrder = vi.mocked(loyalty.awardStampForCompletedAppointment).mock.invocationCallOrder[0];

@@ -10,6 +10,7 @@ Esta implementación sigue las decisiones del ítem 29 (e304/e306/e308). Sustitu
 - Los invitados acumulan por email normalizado, también ganan premios y reciben su aviso. El admin puede buscar y canjear su tarjeta por email. Una cuenta sin verificar no puede ver ni reclamar esos sellos/premios; solo `verifyEmail` los vincula atómicamente. El mero registro y una verificación de otro email no bastan.
 - El admin puede añadir un sello manual con motivo obligatorio; se registra actor, fecha y motivo. El backend conserva además el ajuste firmado de -20 a 20 de la API previa, limitado a sellos libres y sin saldo negativo.
 - El canje administrativo es único y registra actor y fecha. Rechaza premios vencidos o reservados. Se conserva el canje por reserva para premios cuya descripción sea exactamente `Corte gratis`: precio 0, reserva exclusiva, liberación al cancelar, canje al completar y sin nuevo sello. Otros premios se entregan y canjean por administración; no se convierten automáticamente en un corte gratis.
+- Las cuentas ADMIN/BARBER no participan en fidelidad, tampoco por su email como invitadas: búsqueda y ajuste administrativo o canje nuevo se rechazan. Sus reservas legítimas pueden completarse, sin sumar sellos. Se conserva el historial; si una cuenta pasa a ser personal después de reservar un premio, se respeta esa reserva ya comprometida al completar o cancelar.
 - Con el programa pausado no se suman sellos automáticos ni se generan premios; se conservan los anteriores y pueden canjearse. Los ajustes manuales quedan guardados y se reconcilian al reactivar.
 
 ## Consistencia y privacidad
@@ -69,7 +70,7 @@ Se comprobó en navegador: administrador configura meta, busca cuenta, añade se
 
 Evidencia visual: [cliente escritorio](loyalty-evidence/client-desktop.png), [cliente móvil](loyalty-evidence/client-mobile.png), [premio en agenda](loyalty-evidence/barber-reward.png) y [canje administrativo](loyalty-evidence/admin-redemption.png). El premio del cliente se capturó antes de canjearlo y la administración después del canje.
 
-La verificación local incluyó ambos builds, 168 unitarios, los 11 checks de configuración y el script de integración con PostgreSQL real. `prisma migrate diff` entre la base local y el schema no detectó diferencias. El lookup de email usa igualdad literal normalizada (no ILIKE), con prueba de `%` y `_` para evitar que se interpreten como comodines de otra identidad.
+La verificación local incluyó ambos builds, 176 unitarios, los 11 checks de configuración y el script de integración con PostgreSQL real. `prisma migrate diff` entre la base local y el schema no detectó diferencias. El lookup de email usa igualdad literal normalizada (no ILIKE), con prueba de `%` y `_` para evitar que se interpreten como comodines de otra identidad.
 
 ## Tarjeta visual Dragon Studio
 
@@ -84,3 +85,17 @@ Capturas de la [matriz visual](loyalty-evidence/card-redesign):
 - Panel real con la meta vigente de prueba, sin modificar la base: [oscuro](loyalty-evidence/card-redesign/live-client-dark.png) y [claro](loyalty-evidence/card-redesign/live-client-light.png), cambiado mediante el control de tema global.
 
 La matriz 0/parcial/completo usa el componente real con datos de presentación en una página temporal de desarrollo, retirada al terminar; no añade sellos ni premios a la base. Se comprobaron conteo de casillas, números cubiertos, circularidad, reparto en filas y ausencia de overflow a 320/390 px. El selector conserva la opción tras recargar y rechaza preferencias desconocidas; con movimiento reducido se observaron cero animaciones. Contraste medido de tinta/fondo superior a 18:1 en ambos temas; el texto secundario del pie supera 7:1. Impeccable detect no informó hallazgos y la compilación frontend pasó.
+
+
+## Correcciones de la revisión independiente
+
+- La reserva del premio comprueba propietario, estado AVAILABLE y `expiresAt` nulo o futuro en el mismo UPDATE condicional. La integración intercala una escritura independiente que vence el premio entre la lectura previa y la reserva; esta debe fallar sin reservarlo.
+- Completar una cita gratuita exige exactamente una transición RESERVED → REDEEMED vinculada a esa cita, y registra `redeemedById` con el usuario autenticado (administrador o barbero asignado). Si no hay transición efectiva se revierte toda la transacción, incluido COMPLETED. Se probó el actor de ambos roles y el rechazo del cliente.
+- Cancelar exige liberar efectivamente RESERVED antes de desvincularlo, y la desvinculación comprueba cita, estado y premio. Un estado inesperado devuelve conflicto y conserva estado y vínculo de la cita. La integración fuerza este estado heredado inconsistente y comprueba rollback tanto al completar como al cancelar.
+- Los emails de personal ya no abren tarjetas paralelas de invitados. Se rechazan búsqueda, ajustes y canje nuevo; tampoco se generan premios al reconciliar esos registros ni se muestran como disponibles en agenda. No se borran registros heredados ni se impide completar reservas legítimas del equipo.
+
+El cliente puede activar **Usar mi corte gratis** en la confirmación de reserva, únicamente con un premio propio vigente cuya descripción sea exactamente `Corte gratis` y un servicio elegible. El precio muestra Gratis y el backend vuelve a validar el canje. Los premios personalizados siguen canjeándose por administración. Si falla la consulta de premios se ofrece reintentar y el precio pagado permanece visible; conflictos refrescan los premios. Al cargar directamente una reserva, nombre y correo de la cuenta se actualizan cuando llega la sesión.
+
+Se probó en navegador el checkbox con teclado, precio Gratis, envío real a la API, confirmación y cancelación desde el panel cliente. PostgreSQL confirmó precio 0 y premio RESERVED tras reservar, y AVAILABLE tras cancelar. El premio usado para esta comprobación fue un fixture local exclusivo de la prueba; se retiraron ese premio y esa cita cancelada al terminar. Capturas: [reserva móvil](loyalty-evidence/card-redesign/client-booking-reward-mobile.png), [reserva escritorio](loyalty-evidence/card-redesign/client-booking-reward-desktop.png) y [confirmación](loyalty-evidence/card-redesign/client-booking-confirmed.png).
+
+No se amplía el alcance a outbox, pruebas de carga, correos reales ni producción. Los ocho unitarios nuevos de transiciones complementan las pruebas reales de PostgreSQL; los estados visuales completos de la matriz siguen siendo fixtures de presentación.

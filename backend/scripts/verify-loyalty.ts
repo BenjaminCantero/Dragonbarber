@@ -269,6 +269,22 @@ async function main() {
       400,
     );
     await http(`/admin/loyalty/rewards/${manualCard.rewards[0].id}/redeem`, 'POST', undefined, aToken, 409);
+    // Corrupt legacy state must not silently complete/cancel a free booking or erase its link.
+    await p.loyaltyReward.update({ where: { id: manualCard.rewards[0].id }, data: { status: 'AVAILABLE' } });
+    await p.appointment.update({
+      where: { id: booked.id },
+      data: { startAt: new Date(Date.now() - 7200000), endAt: new Date(Date.now() - 5400000) },
+    });
+    await http(`/appointments/${booked.id}/status`, 'PATCH', { status: 'COMPLETED' }, bToken, 409);
+    await http(`/appointments/${booked.id}/status`, 'PATCH', { status: 'CANCELLED' }, bToken, 409);
+    const unchanged = await p.appointment.findUniqueOrThrow({ where: { id: booked.id } });
+    assert.equal(unchanged.status, 'CONFIRMED');
+    assert.equal(unchanged.loyaltyRewardId, manualCard.rewards[0].id);
+    assert.equal(
+      (await p.loyaltyReward.findUniqueOrThrow({ where: { id: manualCard.rewards[0].id } })).redeemedById,
+      null,
+    );
+    await p.loyaltyReward.update({ where: { id: manualCard.rewards[0].id }, data: { status: 'RESERVED' } });
     await http(`/appointments/${booked.id}/status`, 'PATCH', { status: 'CANCELLED' }, bToken);
     assert.equal(
       (await p.loyaltyReward.findUniqueOrThrow({ where: { id: manualCard.rewards[0].id } })).status,
@@ -285,9 +301,116 @@ async function main() {
       (await p.loyaltyReward.findUniqueOrThrow({ where: { id: manualCard.rewards[0].id } })).status,
       'REDEEMED',
     );
+    assert.equal(
+      (await p.loyaltyReward.findUniqueOrThrow({ where: { id: manualCard.rewards[0].id } })).redeemedById,
+      staff.id,
+    );
     assert.equal(await p.loyaltyStamp.count({ where: { userId: manualClient.id } }), 2);
     assert.ok((await http('/admin/reports', 'GET', undefined, aToken)).freeCutsRedeemed >= 1);
     test('concurrent manual stamps; HTTP reward reservation, cancel/reuse, completion and free-cut report');
+    test(
+      'invalid reward state rolls back completion/cancellation and preserves the link; barber redemption is audited',
+    );
+    const adminAuditClient = await createUser('CLIENT', 'admin-audit');
+    await loyalty.adjustStamps(admin.id, adminAuditClient.id, 1, 'Premio de prueba auditoría');
+    await loyalty.adjustStamps(admin.id, adminAuditClient.id, 1, 'Segundo sello de prueba auditoría');
+    const adminAuditCard = await loyalty.getCard(adminAuditClient.id);
+    const adminBooking = await http(
+      '/appointments',
+      'POST',
+      { ...payload, useLoyaltyRewardId: adminAuditCard.rewards[0].id },
+      token(adminAuditClient),
+      201,
+    );
+    appointmentIds.push(adminBooking.id);
+    await p.appointment.update({
+      where: { id: adminBooking.id },
+      data: { startAt: new Date(Date.now() - 7200000), endAt: new Date(Date.now() - 5400000) },
+    });
+    await http(
+      `/appointments/${adminBooking.id}/status`,
+      'PATCH',
+      { status: 'COMPLETED' },
+      token(adminAuditClient),
+      403,
+    );
+    await http(`/appointments/${adminBooking.id}/status`, 'PATCH', { status: 'COMPLETED' }, aToken);
+    assert.equal(
+      (await p.loyaltyReward.findUniqueOrThrow({ where: { id: adminAuditCard.rewards[0].id } })).redeemedById,
+      admin.id,
+    );
+    test('client cannot complete a free booking; admin completion records the authenticated admin');
+    const raceClient = await createUser('CLIENT', 'expiry-race');
+    const expiring = await p.loyaltyReward.create({
+      data: {
+        userId: raceClient.id,
+        email: raceClient.email,
+        description: 'Corte gratis',
+        expiresAt: new Date(Date.now() + 60000),
+      },
+    });
+    await assert.rejects(
+      p.$transaction(async (tx) => {
+        // An independent real writer expires the reward after the preflight read.
+        const intercepted = new Proxy(tx, {
+          get(target, key) {
+            if (key === 'loyaltyReward')
+              return new Proxy(target.loyaltyReward, {
+                get(delegate, method) {
+                  if (method === 'findUnique')
+                    return async (args: Parameters<typeof delegate.findUnique>[0]) => {
+                      const snapshot = await delegate.findUnique(args);
+                      await p.loyaltyReward.update({
+                        where: { id: expiring.id },
+                        data: { expiresAt: new Date(Date.now() - 1000) },
+                      });
+                      return snapshot;
+                    };
+                  return Reflect.get(delegate, method);
+                },
+              });
+            return Reflect.get(target, key);
+          },
+        });
+        await loyalty.reserveReward(intercepted, raceClient.id, expiring.id, { countsForLoyalty: true });
+      }),
+      { statusCode: 409 },
+    );
+    assert.equal(
+      (await p.loyaltyReward.findUniqueOrThrow({ where: { id: expiring.id } })).status,
+      'AVAILABLE',
+    );
+    test('independent expiry between preflight and atomic reservation is rejected');
+    const staffGuest = await appointment(` ${staff.email.toUpperCase()} `);
+    await http(`/appointments/${staffGuest.id}/status`, 'PATCH', { status: 'COMPLETED' }, bToken);
+    assert.equal(await p.loyaltyStamp.count({ where: { appointmentId: staffGuest.id } }), 0);
+    await http(
+      `/admin/loyalty/cards?search=${encodeURIComponent(staff.email)}`,
+      'GET',
+      undefined,
+      aToken,
+      400,
+    );
+    await http(
+      '/admin/loyalty/stamps',
+      'POST',
+      { search: staff.email, reason: 'Intento staff' },
+      aToken,
+      400,
+    );
+    const legacyStaffReward = await p.loyaltyReward.create({
+      data: { email: staff.email, description: 'Corte gratis' },
+    });
+    await http(`/admin/loyalty/rewards/${legacyStaffReward.id}/redeem`, 'POST', undefined, aToken, 400);
+    const staffAgenda = await http('/appointments/my', 'GET', undefined, bToken);
+    assert.equal(staffAgenda.find((a: { id: string }) => a.id === staffGuest.id).hasAvailableReward, false);
+    assert.equal(
+      (await p.loyaltyReward.findUniqueOrThrow({ where: { id: legacyStaffReward.id } })).status,
+      'AVAILABLE',
+    );
+    test(
+      'staff emails cannot open/redeem a parallel guest card; legitimate bookings still complete without loyalty',
+    );
     await loyalty.updateSettings({ isActive: false });
     const paused = await appointment(client);
     await updateAppointmentStatus(paused.id, staff.id, 'BARBER', 'COMPLETED');

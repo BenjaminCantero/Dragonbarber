@@ -20,6 +20,7 @@ export interface Appointment {
 }
 
 export interface CreateAppointmentPayload {
+  useLoyaltyRewardId?: string;
   name: string;
   email: string;
   phone?: string;

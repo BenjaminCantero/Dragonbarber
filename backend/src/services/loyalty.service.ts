@@ -22,8 +22,7 @@ async function resolveIdentity(tx: Tx, search: string): Promise<Identity> {
     : await tx.user.findUnique({ where: { id: search } });
   if (user) {
     if (user.role !== 'CLIENT') {
-      if (user.id === search) throw new AppError(400, 'Solo los clientes tienen tarjeta');
-      return { userId: null, email: normalizeEmail(search) };
+      throw new AppError(400, 'Las cuentas del equipo no participan en fidelidad');
     }
     // Searching an account is different from searching an unverified guest email.
     if (user.id === search || user.emailVerified)
@@ -32,10 +31,17 @@ async function resolveIdentity(tx: Tx, search: string): Promise<Identity> {
   if (!search.includes('@')) throw new AppError(404, 'Cliente no encontrado');
   return { userId: null, email: normalizeEmail(search) };
 }
+async function eligibleIdentity(tx: Tx, who: Identity) {
+  const owner = who.userId
+    ? await tx.user.findUnique({ where: { id: who.userId } })
+    : await findUserByEmail(who.email, tx);
+  return !owner || owner.role === 'CLIENT';
+}
 async function generateRewards(tx: Tx, who: Identity) {
   const settings = await getSettings(tx);
   const created: LoyaltyReward[] = [];
   if (!settings.isActive) return created;
+  if (!(await eligibleIdentity(tx, who))) return created;
   for (;;) {
     const free = await tx.loyaltyStamp.findMany({
       where: { ...scope(who), rewardId: null },
@@ -92,10 +98,15 @@ export async function awardStampForCompletedAppointment(tx: Tx, appt: StampableA
   let who: Identity;
   if (appt.clientId) {
     const user = await tx.user.findUniqueOrThrow({ where: { id: appt.clientId } });
+    if (user.role !== 'CLIENT') return none;
     who = { userId: user.id, email: normalizeEmail(user.email) };
   } else {
     if (!appt.guestEmail) return none;
-    who = await resolveIdentity(tx, normalizeEmail(appt.guestEmail));
+    const email = normalizeEmail(appt.guestEmail);
+    const owner = await findUserByEmail(email, tx);
+    // A staff email must not open a parallel guest card. The booking still completes.
+    if (owner && owner.role !== 'CLIENT') return none;
+    who = { userId: owner?.emailVerified ? owner.id : null, email };
   }
   await tx.loyaltyStamp.create({ data: { ...who, appointmentId: appt.id, barberId: appt.barberId } });
   return { stampAwarded: true, rewardsCreated: await generateRewards(tx, who) };
@@ -226,6 +237,10 @@ export async function updateSettings(data: UpdateLoyaltySettingsInput) {
 export async function redeemByAdmin(adminId: string, id: string) {
   return prisma.$transaction(async (tx) => {
     await lockProgram(tx);
+    const reward = await tx.loyaltyReward.findUnique({ where: { id } });
+    if (!reward) throw new AppError(409, 'Premio no disponible, reservado o vencido');
+    if (!(await eligibleIdentity(tx, reward)))
+      throw new AppError(400, 'Las cuentas del equipo no participan en fidelidad');
     const result = await tx.loyaltyReward.updateMany({
       where: { id, status: 'AVAILABLE', OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
       data: { status: 'REDEEMED', redeemedAt: new Date(), redeemedById: adminId },
@@ -243,14 +258,22 @@ export async function reserveReward(
   await lockProgram(tx);
   const reward = await tx.loyaltyReward.findUnique({ where: { id: rewardId } });
   if (!reward || reward.userId !== userId) throw new AppError(404, 'Recompensa no encontrada');
+  if (!(await eligibleIdentity(tx, reward)))
+    throw new AppError(400, 'Las cuentas del equipo no participan en fidelidad');
   if (!service.countsForLoyalty) throw new AppError(400, 'Esta recompensa no aplica a este servicio');
   if (reward.description !== 'Corte gratis') throw new AppError(400, 'Este premio se canjea con la barbería');
   if (reward.expiresAt && reward.expiresAt < new Date()) throw new AppError(400, 'Tu recompensa venció');
   const result = await tx.loyaltyReward.updateMany({
-    where: { id: rewardId, status: 'AVAILABLE' },
+    where: {
+      id: rewardId,
+      userId,
+      status: 'AVAILABLE',
+      OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+    },
     data: { status: 'RESERVED' },
   });
-  if (!result.count) throw new AppError(409, 'La recompensa ya fue usada en otra reserva');
+  if (!result.count)
+    throw new AppError(409, 'El premio ya no está disponible o venció. Recarga tus premios.');
 }
 export async function releaseRewardForCancelledAppointment(
   tx: Tx,
@@ -259,31 +282,57 @@ export async function releaseRewardForCancelledAppointment(
   if (!appt.loyaltyRewardId) return;
   await lockProgram(tx);
   const r = await tx.loyaltyReward.findUnique({ where: { id: appt.loyaltyRewardId } });
-  if (r)
-    await tx.loyaltyReward.updateMany({
-      where: { id: r.id, status: 'RESERVED' },
-      data: { status: r.expiresAt && r.expiresAt < new Date() ? 'EXPIRED' : 'AVAILABLE' },
-    });
-  await tx.appointment.update({ where: { id: appt.id }, data: { loyaltyRewardId: null } });
+  if (!r) throw new AppError(409, 'El premio asociado ya no está disponible. Recarga la cita.');
+  const released = await tx.loyaltyReward.updateMany({
+    where: { id: r.id, status: 'RESERVED', appointment: { is: { id: appt.id, status: 'CANCELLED' } } },
+    data: { status: r.expiresAt && r.expiresAt < new Date() ? 'EXPIRED' : 'AVAILABLE' },
+  });
+  if (released.count !== 1)
+    throw new AppError(409, 'El premio asociado ya no está reservado. No se canceló la cita.');
+  const unlinked = await tx.appointment.updateMany({
+    where: { id: appt.id, loyaltyRewardId: r.id, status: 'CANCELLED' },
+    data: { loyaltyRewardId: null },
+  });
+  if (unlinked.count !== 1)
+    throw new AppError(409, 'La cita cambió mientras se liberaba el premio. Recarga la cita.');
 }
-export async function redeemRewardForCompletedAppointment(tx: Tx, appt: { loyaltyRewardId: string | null }) {
+export async function redeemRewardForCompletedAppointment(
+  tx: Tx,
+  appt: { id: string; loyaltyRewardId: string | null },
+  actorUserId: string,
+) {
   if (!appt.loyaltyRewardId) return;
   await lockProgram(tx);
-  await tx.loyaltyReward.updateMany({
-    where: { id: appt.loyaltyRewardId, status: 'RESERVED' },
-    data: { status: 'REDEEMED', redeemedAt: new Date() },
+  // Actor is the assigned barber/admin already authorized by updateAppointmentStatus.
+  // Honor an existing reservation even if its owner later joined the staff.
+  const redeemed = await tx.loyaltyReward.updateMany({
+    where: {
+      id: appt.loyaltyRewardId,
+      status: 'RESERVED',
+      appointment: { is: { id: appt.id, status: 'COMPLETED', pricePaid: 0 } },
+    },
+    data: { status: 'REDEEMED', redeemedAt: new Date(), redeemedById: actorUserId },
   });
+  if (redeemed.count !== 1)
+    throw new AppError(409, 'El premio asociado ya no está reservado. No se completó la cita.');
 }
 export async function rewardHints<T extends { clientId?: string | null; guestEmail?: string | null }>(
   appointments: T[],
 ) {
   const users = appointments.flatMap((a) => (a.clientId ? [a.clientId] : []));
   const emails = appointments.flatMap((a) => (a.guestEmail ? [normalizeEmail(a.guestEmail)] : []));
+  const staffEmails = emails.length
+    ? await prisma.$queryRaw<
+        Array<{ email: string }>
+      >`SELECT lower(trim(email)) AS email FROM users WHERE lower(trim(email)) IN (${Prisma.join(emails)}) AND role <> 'CLIENT'`
+    : [];
+  const eligibleEmails = emails.filter((email) => !staffEmails.some((row) => row.email === email));
   const rewards = await prisma.loyaltyReward.findMany({
     where: {
       status: 'AVAILABLE',
       AND: [
-        { OR: [{ userId: { in: users } }, { email: { in: emails } }] },
+        { OR: [{ userId: { in: users } }, { email: { in: eligibleEmails } }] },
+        { OR: [{ userId: null }, { user: { is: { role: 'CLIENT' } } }] },
         { OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
       ],
     },

@@ -299,7 +299,7 @@ export async function updateAppointmentStatus(
     }
     if (newStatus === 'COMPLETED') {
       // Primero se canjea la recompensa; el sello no se otorga porque pricePaid = 0.
-      await loyalty.redeemRewardForCompletedAppointment(tx, appointment);
+      await loyalty.redeemRewardForCompletedAppointment(tx, appointment, userId);
       return loyalty.awardStampForCompletedAppointment(tx, appointment);
     }
     if (newStatus === 'CANCELLED') {
