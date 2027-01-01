@@ -70,3 +70,17 @@ Se comprobó en navegador: administrador configura meta, busca cuenta, añade se
 Evidencia visual: [cliente escritorio](loyalty-evidence/client-desktop.png), [cliente móvil](loyalty-evidence/client-mobile.png), [premio en agenda](loyalty-evidence/barber-reward.png) y [canje administrativo](loyalty-evidence/admin-redemption.png). El premio del cliente se capturó antes de canjearlo y la administración después del canje.
 
 La verificación local incluyó ambos builds, 168 unitarios, los 11 checks de configuración y el script de integración con PostgreSQL real. `prisma migrate diff` entre la base local y el schema no detectó diferencias. El lookup de email usa igualdad literal normalizada (no ILIKE), con prueba de `%` y `_` para evitar que se interpreten como comodines de otra identidad.
+
+## Tarjeta visual Dragon Studio
+
+La tarjeta reproduce la referencia del dueño con encabezado serif, dragón existente, marco doble ornamental y círculos de aro doble e interior discontinuo. Cada sello completado tapa su número con un emblema de contraste alto; la entrada dura 300 ms y se desactiva con `prefers-reduced-motion`. Sigue exclusivamente el tema global: fondo blanco y tinta oscura en claro, negro y tinta clara en oscuro.
+
+El número de círculos sigue `stampsRequired`: meta 10 se presenta en dos filas de cinco; metas menores se centran y metas mayores añaden filas. El selector accesible permite dragón, tijeras o monograma DS y guarda solo una preferencia visual en el dispositivo. No acepta imágenes, HTML ni SVG del usuario y no incorpora NFC ni chip ficticios. Los premios, canjes, progreso y reglas de consumo siguen iguales: al generar un premio se consumen los sellos y empieza la siguiente tarjeta.
+
+Capturas de la [matriz visual](loyalty-evidence/card-redesign):
+
+- Escritorio, vacío/parcial/completo en [oscuro](loyalty-evidence/card-redesign/desktop-dark-partial.png) y [claro](loyalty-evidence/card-redesign/desktop-light-partial.png), con las seis combinaciones guardadas en el directorio.
+- Móvil: [oscuro, meta 10](loyalty-evidence/card-redesign/mobile-dark-partial.png), [claro, meta 10](loyalty-evidence/card-redesign/mobile-light-partial.png), [meta 7](loyalty-evidence/card-redesign/mobile-dark-goal7.png), [meta 20](loyalty-evidence/card-redesign/mobile-light-goal20.png), [meta 3 a 320 px](loyalty-evidence/card-redesign/mobile-light-goal3-complete.png) y [monograma](loyalty-evidence/card-redesign/mobile-monogram.png).
+- Panel real con la meta vigente de prueba, sin modificar la base: [oscuro](loyalty-evidence/card-redesign/live-client-dark.png) y [claro](loyalty-evidence/card-redesign/live-client-light.png), cambiado mediante el control de tema global.
+
+La matriz 0/parcial/completo usa el componente real con datos de presentación en una página temporal de desarrollo, retirada al terminar; no añade sellos ni premios a la base. Se comprobaron conteo de casillas, números cubiertos, circularidad, reparto en filas y ausencia de overflow a 320/390 px. El selector conserva la opción tras recargar y rechaza preferencias desconocidas; con movimiento reducido se observaron cero animaciones. Contraste medido de tinta/fondo superior a 18:1 en ambos temas; el texto secundario del pie supera 7:1. Impeccable detect no informó hallazgos y la compilación frontend pasó.
